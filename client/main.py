@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cliente MyShell: recibe tareas y envía resultados mediante FTPS y archivos de texto."""
+"""Cliente MyShell: recibe tareas y envía resultados mediante FTP tradicional y archivos de texto."""
 from __future__ import annotations
 
 import configparser
@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import uuid
-from ftplib import FTP_TLS, error_perm
+from ftplib import FTP, error_perm
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -29,7 +29,6 @@ def load_config() -> configparser.ConfigParser:
             "FTP_PASSWORD": "ESCRIBE_AQUI_TU_CLAVE",
             "FTP_PORT": "21",
             "FTP_REMOTE_DIR": "myshell/clientes",
-            "FTP_TLS": "true",
             "POLL_SECONDS": "5",
         }
         with CONFIG_FILE.open("w", encoding="utf-8") as stream:
@@ -49,20 +48,15 @@ def load_config() -> configparser.ConfigParser:
     return config
 
 
-def ftp_connect(section: configparser.SectionProxy) -> FTP_TLS:
+def ftp_connect(section: configparser.SectionProxy) -> FTP:
     host = section.get("FTP_HOST", "").strip()
     user = section.get("FTP_USER", "").strip()
     password = section.get("FTP_PASSWORD", "")
     if not host or not user or not password or host.startswith("TU_") or password.startswith("ESCRIBE_"):
         raise RuntimeError("Completa FTP_HOST, FTP_USER y FTP_PASSWORD en conf.ini.")
-    ftp = FTP_TLS()
+    ftp = FTP()
     ftp.connect(host, section.getint("FTP_PORT", fallback=21), timeout=25)
     ftp.login(user, password)
-    if section.getboolean("FTP_TLS", fallback=True):
-        ftp.prot_p()
-    else:
-        # Se permite desactivar TLS solo si el servidor FTP no lo admite.
-        pass
     return ftp
 
 
@@ -73,7 +67,7 @@ def remote_root(section: configparser.SectionProxy, client_id: str) -> str:
     return f"/{base}/{client_id}"
 
 
-def ensure_remote_directory(ftp: FTP_TLS, path: str) -> None:
+def ensure_remote_directory(ftp: FTP, path: str) -> None:
     current = ""
     for part in [p for p in path.split("/") if p]:
         current += "/" + part
