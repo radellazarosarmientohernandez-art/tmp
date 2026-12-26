@@ -1,10 +1,18 @@
 [MYSHELL]
-# Se genera automáticamente al ejecutar main.py por primera vez.
+# Se genera automáticamente y no debe modificarse después del primer inicio.
 IDENTIFICADOR =
-# Ruta al proceso hijo local (worker.py por defecto).
 PATH = worker.py
-# Confirma que este dominio sea el que apunta a tu webhost antes de usarlo.
-SERVER_URL = https://ventashlg.infinityfree.me/myshell/api.php
-# Debe coincidir con api_key de website/private/myshell_config.php.
-API_KEY = REEMPLAZA_CON_LA_MISMA_CLAVE_CONFIGURADA_EN_EL_SERVIDOR
+
+# Datos FTP del alojamiento.
+FTP_HOST = TU_SERVIDOR_FTP
+FTP_USER = TU_USUARIO_FTP
+FTP_PASSWORD = ESCRIBE_AQUI_TU_CLAVE
+FTP_PORT = 21
+
+# Ruta relativa a la carpeta inicial de la cuenta FTP.
+# Si al iniciar sesión la carpeta inicial ya es /htdocs, usa: myshell/clientes
+FTP_REMOTE_DIR = myshell/clientes
+
+# FTPS explícito (recomendado).
+FTP_TLS = true
 POLL_SECONDS = 5
