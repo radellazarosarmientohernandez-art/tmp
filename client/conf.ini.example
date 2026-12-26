@@ -12,7 +12,4 @@ FTP_PORT = 21
 # Ruta relativa a la carpeta inicial de la cuenta FTP.
 # Si al iniciar sesión la carpeta inicial ya es /htdocs, usa: myshell/clientes
 FTP_REMOTE_DIR = myshell/clientes
-
-# FTPS explícito (recomendado).
-FTP_TLS = true
 POLL_SECONDS = 5
