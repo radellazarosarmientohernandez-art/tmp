@@ -1,43 +1,36 @@
 # MyShell Client (Ubuntu)
 
-Cliente Python para el módulo independiente MyShell de VentasHLG.
+Cliente Python para MyShell de VentasHLG. La comunicación se realiza mediante FTPS y archivos de texto plano; no utiliza la API HTTP ni JSON.
 
-## Archivos
+## Configuración
 
-- `client/main.py`: registra el identificador, mantiene el ciclo de consulta y supervisa el proceso hijo.
-- `client/worker.py`: trabajador local con operaciones de diagnóstico permitidas.
-- `client/conf.ini.example`: ejemplo de configuración.
+Desde `client`, ejecuta `python3 main.py`. Si no existe `conf.ini`, se genera automáticamente. Completa:
 
-## Primera ejecución
+- `FTP_HOST`
+- `FTP_USER`
+- `FTP_PASSWORD`
+- `FTP_PORT` (normalmente 21)
+- `FTP_REMOTE_DIR` (por defecto `myshell/clientes`, relativo a la carpeta inicial de la cuenta FTP)
+- `FTP_TLS = true` para FTPS explícito.
 
-Desde la carpeta del repositorio:
+No subas `conf.ini` a GitHub. El archivo está excluido por `.gitignore`.
 
-```bash
-cd client
-python3 main.py
-```
+## Archivos por cliente
 
-La primera ejecución crea `conf.ini` y genera un UUID si aún no existe. Edita ese archivo y configura `API_KEY` con la misma clave privada del servidor. Verifica también `SERVER_URL`.
+En `FTP_REMOTE_DIR/IDENTIFICADOR` se crean:
 
-Después:
+- `cmd.txt`: tarea pendiente, consumida mediante renombrado antes de procesarla.
+- `output.txt`: salida acumulada mediante FTP APPE.
+- `name.txt`: nombre asignado desde el panel web.
+- `.htaccess`: bloquea el acceso HTTP directo a los archivos.
 
-```bash
-python3 main.py
-```
+El panel PHP de VentasHLG lee y escribe los mismos archivos en `website/myshell/clientes`.
 
-El identificador se conserva en `conf.ini`. El cliente se registra enviando únicamente ese ID en el cuerpo de la petición. El nombre descriptivo solo se asigna desde el panel administrador.
-
-## Tareas soportadas
-
-El administrador puede solicitar únicamente:
+## Tareas permitidas
 
 - `status`
 - `hostname`
 - `uptime`
 - `disk_usage`
 
-El trabajador rechaza cualquier otra entrada. No se utiliza shell del sistema ni se ejecutan comandos arbitrarios recibidos por Internet. Las peticiones HTTP son independientes, usan HTTPS y requieren una clave compartida.
-
-## Detener
-
-Pulsa Ctrl+C en la terminal.
+No se ejecutan comandos arbitrarios del sistema. Pulsa Ctrl+C para detener el cliente.
