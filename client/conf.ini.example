@@ -1,0 +1,10 @@
+[MYSHELL]
+# Se genera automáticamente al ejecutar main.py por primera vez.
+IDENTIFICADOR =
+# Ruta al proceso hijo local (worker.py por defecto).
+PATH = worker.py
+# Confirma que este dominio sea el que apunta a tu webhost antes de usarlo.
+SERVER_URL = https://ventashlg.infinityfree.me/myshell/api.php
+# Debe coincidir con api_key de website/private/myshell_config.php.
+API_KEY = REEMPLAZA_CON_LA_MISMA_CLAVE_CONFIGURADA_EN_EL_SERVIDOR
+POLL_SECONDS = 5
