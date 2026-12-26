@@ -1,6 +1,6 @@
 # MyShell Client (Ubuntu)
 
-Cliente Python para MyShell de VentasHLG. La comunicación se realiza mediante FTPS y archivos de texto plano; no utiliza la API HTTP ni JSON.
+Cliente Python para MyShell de VentasHLG. La comunicación se realiza mediante FTP tradicional y archivos de texto plano; no utiliza la API HTTP ni JSON.
 
 ## Configuración
 
@@ -11,9 +11,10 @@ Desde `client`, ejecuta `python3 main.py`. Si no existe `conf.ini`, se genera au
 - `FTP_PASSWORD`
 - `FTP_PORT` (normalmente 21)
 - `FTP_REMOTE_DIR` (por defecto `myshell/clientes`, relativo a la carpeta inicial de la cuenta FTP)
-- `FTP_TLS = true` para FTPS explícito.
 
-No subas `conf.ini` a GitHub. El archivo está excluido por `.gitignore`.
+No se subas `conf.ini` a GitHub. El archivo está excluido por `.gitignore`.
+
+**Importante:** FTP tradicional transmite usuario, contraseña y datos sin cifrar. Úsalo únicamente si aceptas ese riesgo y protege `conf.ini` con permisos de archivo adecuados.
 
 ## Archivos por cliente
 
