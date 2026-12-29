@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Cliente MyShell: recibe tareas y envía resultados mediante FTP tradicional y archivos de texto."""
+"""Cliente MyShell: recibe tareas y envía resultados mediante la API HTTP de VentasHLG."""
 from __future__ import annotations
 
 import configparser
-import io
 import os
 import subprocess
 import sys
 import threading
 import time
 import uuid
-from ftplib import FTP, error_perm
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = BASE_DIR / "conf.ini"
+ALLOWED_TASKS = {"status", "hostname", "uptime", "disk_usage"}
 
 
 def load_config() -> configparser.ConfigParser:
@@ -23,17 +25,15 @@ def load_config() -> configparser.ConfigParser:
     if not CONFIG_FILE.exists():
         config["MYSHELL"] = {
             "IDENTIFICADOR": str(uuid.uuid4()),
-            "PATH": str((BASE_DIR / "worker.py").resolve()),
-            "FTP_HOST": "TU_SERVIDOR_FTP",
-            "FTP_USER": "TU_USUARIO_FTP",
-            "FTP_PASSWORD": "ESCRIBE_AQUI_TU_CLAVE",
-            "FTP_PORT": "21",
-            "FTP_REMOTE_DIR": "myshell/clientes",
+            "PATH": "worker.py",
+            "API_URL": "https://ventashlg.infinityfree.me/myshell/api.php",
+            "API_KEY": "PEGA_AQUI_LA_CLAVE_API",
             "POLL_SECONDS": "5",
+            "REQUEST_TIMEOUT": "30",
         }
         with CONFIG_FILE.open("w", encoding="utf-8") as stream:
             config.write(stream)
-        print(f"Se creó {CONFIG_FILE}. Completa los datos FTP antes de iniciar.", flush=True)
+        print(f"Se creó {CONFIG_FILE}. Completa API_KEY antes de iniciar.", flush=True)
         return config
 
     config.read(CONFIG_FILE, encoding="utf-8")
@@ -48,108 +48,77 @@ def load_config() -> configparser.ConfigParser:
     return config
 
 
-def ftp_connect(section: configparser.SectionProxy) -> FTP:
-    host = section.get("FTP_HOST", "").strip()
-    user = section.get("FTP_USER", "").strip()
-    password = section.get("FTP_PASSWORD", "")
-    if not host or not user or not password or host.startswith("TU_") or password.startswith("ESCRIBE_"):
-        raise RuntimeError("Completa FTP_HOST, FTP_USER y FTP_PASSWORD en conf.ini.")
-    ftp = FTP()
-    ftp.connect(host, section.getint("FTP_PORT", fallback=21), timeout=25)
-    ftp.login(user, password)
-    return ftp
+def api_post(section: configparser.SectionProxy, fields: dict[str, str]) -> dict[str, str]:
+    url = section.get("API_URL", "").strip()
+    api_key = section.get("API_KEY", "").strip()
+    if not url.startswith("https://"):
+        raise RuntimeError("API_URL debe ser una dirección HTTPS.")
+    if not api_key or api_key.startswith("PEGA_AQUI_"):
+        raise RuntimeError("Completa API_KEY en client/conf.ini.")
 
-
-def remote_root(section: configparser.SectionProxy, client_id: str) -> str:
-    base = section.get("FTP_REMOTE_DIR", "myshell/clientes").strip().strip("/")
-    if not base:
-        raise RuntimeError("FTP_REMOTE_DIR no puede estar vacío.")
-    return f"/{base}/{client_id}"
-
-
-def ensure_remote_directory(ftp: FTP, path: str) -> None:
-    current = ""
-    for part in [p for p in path.split("/") if p]:
-        current += "/" + part
-        try:
-            ftp.mkd(current)
-        except error_perm as exc:
-            # 550 también significa que el directorio ya existe; se confirma con cwd.
-            try:
-                ftp.cwd(current)
-            except error_perm:
-                raise RuntimeError(f"No se puede crear o abrir el directorio FTP {current}: {exc}") from exc
-        else:
-            ftp.cwd(current)
-    ftp.cwd("/")
-
-
-def ensure_client_files(section: configparser.SectionProxy, client_id: str) -> None:
-    root = remote_root(section, client_id)
-    ftp = ftp_connect(section)
+    payload = urlencode(fields).encode("ascii")
+    request = Request(
+        url,
+        data=payload,
+        headers={
+            "Content-Type": "text/plain; charset=utf-8",
+            "X-API-Key": api_key,
+            "User-Agent": "MyShell-Client/1.0",
+        },
+        method="POST",
+    )
+    timeout = max(5, section.getint("REQUEST_TIMEOUT", fallback=30))
     try:
-        ensure_remote_directory(ftp, root)
-        ftp.cwd(root)
-        for filename in ("cmd.txt", "output.txt"):
-            try:
-                ftp.size(filename)
-            except error_perm:
-                ftp.storbinary(f"STOR {filename}", io.BytesIO(b""))
-        try:
-            ftp.size(".htaccess")
-        except error_perm:
-            content = b"Require all denied\n"
-            ftp.storbinary("STOR .htaccess", io.BytesIO(content))
-    finally:
-        try:
-            ftp.quit()
-        except Exception:
-            ftp.close()
+        with urlopen(request, timeout=timeout) as response:
+            body = response.read(100001).decode("utf-8", "replace")
+    except HTTPError as exc:
+        body = exc.read(4096).decode("utf-8", "replace").strip()
+        raise RuntimeError(f"API HTTP {exc.code}: {body or exc.reason}") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"No se pudo conectar con la API: {exc}") from exc
+
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    if not lines or lines[0] != "OK":
+        detail = " | ".join(lines[:4]) if lines else "respuesta vacía"
+        raise RuntimeError(f"Respuesta no válida de la API: {detail}")
+    result: dict[str, str] = {}
+    for line in lines[1:]:
+        if "=" in line:
+            key, value = line.split("=", 1)
+            result[key] = value
+    return result
+
+
+def register_client(section: configparser.SectionProxy, client_id: str) -> None:
+    result = api_post(section, {"action": "register", "id": client_id})
+    if result.get("id") != client_id:
+        raise RuntimeError("La API no confirmó el identificador del cliente.")
 
 
 def take_command(section: configparser.SectionProxy, client_id: str) -> str:
-    root = remote_root(section, client_id)
-    claimed = f".cmd.processing.{uuid.uuid4().hex}.txt"
-    ftp = ftp_connect(section)
-    try:
-        ftp.cwd(root)
-        try:
-            ftp.rename("cmd.txt", claimed)
-        except error_perm:
-            return ""
-        chunks: list[bytes] = []
-        ftp.retrbinary(f"RETR {claimed}", chunks.append)
-        try:
-            ftp.delete(claimed)
-        except error_perm:
-            pass
-        return b"".join(chunks).decode("utf-8", "replace").strip()
-    finally:
-        try:
-            ftp.quit()
-        except Exception:
-            ftp.close()
+    result = api_post(section, {"action": "pull", "id": client_id})
+    task = result.get("task", "none")
+    if task == "none":
+        return ""
+    if task not in ALLOWED_TASKS:
+        raise RuntimeError(f"La API devolvió una tarea no permitida: {task}")
+    return task
 
 
-def append_output(section: configparser.SectionProxy, client_id: str, label: str, line: str) -> None:
-    root = remote_root(section, client_id)
-    payload = f"[{label}] {line}\n".encode("utf-8", "replace")
-    ftp = ftp_connect(section)
-    try:
-        ftp.cwd(root)
-        ftp.storbinary("APPE output.txt", io.BytesIO(payload))
-    finally:
-        try:
-            ftp.quit()
-        except Exception:
-            ftp.close()
+def send_output(section: configparser.SectionProxy, client_id: str, label: str, line: str) -> None:
+    output = f"[{label}] {line}"
+    api_post(section, {"action": "report", "id": client_id, "output": output})
 
 
-def conectar(section: configparser.SectionProxy, client_id: str, worker_path: Path, poll_seconds: float) -> None:
+def conectar(
+    section: configparser.SectionProxy,
+    client_id: str,
+    worker_path: Path,
+    poll_seconds: float,
+) -> None:
     if not worker_path.is_file():
         raise FileNotFoundError(f"No existe el programa indicado en PATH: {worker_path}")
 
-    ensure_client_files(section, client_id)
     process = subprocess.Popen(
         [sys.executable, str(worker_path)],
         stdin=subprocess.PIPE,
@@ -169,9 +138,9 @@ def conectar(section: configparser.SectionProxy, client_id: str, worker_path: Pa
                 value = line.rstrip("\r\n")
                 if value:
                     try:
-                        append_output(section, client_id, label, value)
+                        send_output(section, client_id, label, value)
                     except Exception as exc:
-                        print(f"No se pudo guardar la salida en FTP: {exc}", file=sys.stderr, flush=True)
+                        print(f"No se pudo enviar la salida a la API: {exc}", file=sys.stderr, flush=True)
         finally:
             stream.close()
 
@@ -184,7 +153,7 @@ def conectar(section: configparser.SectionProxy, client_id: str, worker_path: Pa
                     process.stdin.flush()
                     print(f"Tarea recibida: {task}", flush=True)
             except Exception as exc:
-                print(f"Consulta FTP fallida: {exc}", file=sys.stderr, flush=True)
+                print(f"Consulta a la API fallida: {exc}", file=sys.stderr, flush=True)
             time.sleep(poll_seconds)
 
     threads = [
@@ -219,14 +188,14 @@ def main() -> int:
 
     while True:
         try:
-            ensure_client_files(section, client_id)
-            print(f"MyShell conectado por FTP. ID: {client_id}", flush=True)
+            register_client(section, client_id)
+            print(f"MyShell conectado por HTTPS. ID: {client_id}", flush=True)
             conectar(section, client_id, worker_path, poll_seconds)
         except KeyboardInterrupt:
             print("\nCliente detenido por el usuario.", flush=True)
             return 0
         except Exception as exc:
-            print(f"Conexión FTP interrumpida: {exc}", file=sys.stderr, flush=True)
+            print(f"Conexión con MyShell interrumpida: {exc}", file=sys.stderr, flush=True)
         time.sleep(5)
 
 
