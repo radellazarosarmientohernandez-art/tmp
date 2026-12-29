@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,10 +36,26 @@ class MyShellDrive:
         self.base_dir = base_dir
         self.credentials_path = base_dir / credentials_name
         self.token_path = base_dir / token_name
-        self.service = self._authenticate()
+        self._credentials = self._authenticate()
+        # httplib2, usado internamente por googleapiclient, no es thread-safe.
+        # Cada hilo obtiene su propio servicio, transporte HTTP y copia de credenciales.
+        self._thread_services = threading.local()
         self.root_id = self._ensure_folder("MyShell")
         self.clients_id = self._ensure_folder("clientes", self.root_id)
         self.server_id = self._ensure_folder("servidor", self.root_id)
+
+    @property
+    def service(self):
+        service = getattr(self._thread_services, "service", None)
+        if service is None:
+            credentials = Credentials.from_authorized_user_info(
+                json.loads(self._credentials.to_json()), SCOPES
+            )
+            service = build(
+                "drive", "v3", credentials=credentials, cache_discovery=False
+            )
+            self._thread_services.service = service
+        return service
 
     def _authenticate(self):
         if not self.credentials_path.is_file():
@@ -79,7 +96,7 @@ class MyShellDrive:
         except OSError:
             pass
 
-        return build("drive", "v3", credentials=credentials, cache_discovery=False)
+        return credentials
 
     def _list(self, query: str, fields: str = "files(id,name,mimeType,modifiedTime),nextPageToken") -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
@@ -144,11 +161,7 @@ class MyShellDrive:
         return output.getvalue().decode("utf-8", errors="replace")
 
     def _upload(self, file_id: str, content: str) -> None:
-        """Reemplaza el contenido usando una sesión de carga reanudable.
-
-        Si Drive devuelve 416, descarta la sesión y abre una sesión nueva una
-        sola vez. Esto evita reutilizar un rango inválido en la transferencia.
-        """
+        """Reemplaza el contenido usando una sesión de carga reanudable."""
         payload = content.encode("utf-8")
 
         for attempt in range(2):
@@ -171,7 +184,6 @@ class MyShellDrive:
                 return
             except HttpError as exc:
                 if exc.resp.status == 416 and attempt == 0:
-                    # La siguiente iteración crea un flujo y una sesión nuevos.
                     continue
                 raise
 
@@ -229,12 +241,10 @@ class MyShellDrive:
     def read_command(self, files: dict[str, str]) -> str:
         command = self._download(files["cmd"])
         if command.strip():
-            # Según el protocolo acordado, el cliente consume y vacía cmd.txt.
             self._upload(files["cmd"], "")
         return command.strip()
 
     def write_output(self, files: dict[str, str], complete_output: str) -> None:
-        # output.txt siempre contiene el acumulado completo desde el inicio del proceso.
         self._upload(files["output"], complete_output)
 
     def close(self, files: dict[str, str], state: str = "Detenido") -> None:
