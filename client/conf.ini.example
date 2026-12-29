@@ -3,13 +3,12 @@
 IDENTIFICADOR =
 PATH = worker.py
 
-# Datos FTP del alojamiento.
-FTP_HOST = TU_SERVIDOR_FTP
-FTP_USER = TU_USUARIO_FTP
-FTP_PASSWORD = ESCRIBE_AQUI_TU_CLAVE
-FTP_PORT = 21
+# API HTTPS de MyShell en VentasHLG.
+API_URL = https://ventashlg.infinityfree.me/myshell/api.php
+API_KEY = PEGA_AQUI_LA_CLAVE_API
 
-# Ruta relativa a la carpeta inicial de la cuenta FTP.
-# Si al iniciar sesión la carpeta inicial ya es /htdocs, usa: myshell/clientes
-FTP_REMOTE_DIR = myshell/clientes
+# Intervalo entre consultas (mínimo 5 segundos).
 POLL_SECONDS = 5
+
+# Tiempo máximo de espera de cada petición HTTP.
+REQUEST_TIMEOUT = 30
