@@ -12,6 +12,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
@@ -143,14 +144,38 @@ class MyShellDrive:
         return output.getvalue().decode("utf-8", errors="replace")
 
     def _upload(self, file_id: str, content: str) -> None:
-        media = MediaIoBaseUpload(
-            io.BytesIO(content.encode("utf-8")),
-            mimetype="text/plain; charset=utf-8",
-            resumable=False,
-        )
-        self.service.files().update(
-            fileId=file_id, media_body=media
-        ).execute()
+        """Reemplaza el contenido usando una sesión de carga reanudable.
+
+        Si Drive devuelve 416, descarta la sesión y abre una sesión nueva una
+        sola vez. Esto evita reutilizar un rango inválido en la transferencia.
+        """
+        payload = content.encode("utf-8")
+
+        for attempt in range(2):
+            media = MediaIoBaseUpload(
+                io.BytesIO(payload),
+                mimetype="text/plain; charset=utf-8",
+                chunksize=256 * 1024,
+                resumable=True,
+            )
+            request = self.service.files().update(
+                fileId=file_id,
+                media_body=media,
+                fields="id,size,modifiedTime",
+            )
+
+            try:
+                response = None
+                while response is None:
+                    _, response = request.next_chunk()
+                return
+            except HttpError as exc:
+                if exc.resp.status == 416 and attempt == 0:
+                    # La siguiente iteración crea un flujo y una sesión nuevos.
+                    continue
+                raise
+
+        raise RuntimeError("Google Drive no pudo completar la carga del archivo.")
 
     def register_client(self, client_id: str) -> dict[str, str]:
         folder_id = self._ensure_folder(client_id, self.clients_id)
