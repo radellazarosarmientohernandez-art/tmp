@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import configparser
-import os
 import subprocess
 import sys
 import threading
@@ -14,9 +13,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from response_parser import parse_response, print_diagnostic
+
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = BASE_DIR / "conf.ini"
 ALLOWED_TASKS = {"status", "hostname", "uptime", "disk_usage"}
+MAX_RESPONSE_BYTES = 100_000
 
 
 def load_config() -> configparser.ConfigParser:
@@ -69,6 +71,14 @@ def load_config() -> configparser.ConfigParser:
     return config
 
 
+def _raise_response_error(diagnostic: dict) -> None:
+    """Imprime diagnóstico seguro y convierte una respuesta inesperada en error."""
+    print_diagnostic(diagnostic)
+    classification = diagnostic["classification"]
+    detail = diagnostic["message"] or "sin detalles"
+    raise RuntimeError(f"Respuesta HTTP no válida ({classification}): {detail}")
+
+
 def api_post(section: configparser.SectionProxy, fields: dict[str, str]) -> dict[str, str]:
     url = section.get("API_URL", "").strip()
     api_key = section.get("API_KEY", "").strip()
@@ -82,28 +92,41 @@ def api_post(section: configparser.SectionProxy, fields: dict[str, str]) -> dict
         url,
         data=payload,
         headers={
-            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
             "X-API-Key": api_key,
-            "User-Agent": "MyShell-Client/1.0",
+            "User-Agent": "MyShell-Client/1.1",
         },
         method="POST",
     )
     timeout = max(5, section.getint("REQUEST_TIMEOUT", fallback=30))
+
     try:
         with urlopen(request, timeout=timeout) as response:
-            body = response.read(100001).decode("utf-8", "replace")
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+            status = response.status
+            headers = response.headers
     except HTTPError as exc:
-        body = exc.read(4096).decode("utf-8", "replace").strip()
-        raise RuntimeError(f"API HTTP {exc.code}: {body or exc.reason}") from exc
+        body = exc.read(MAX_RESPONSE_BYTES + 1)
+        diagnostic = parse_response(exc.code, exc.headers, body)
+        _raise_response_error(diagnostic)
     except (URLError, TimeoutError, OSError) as exc:
         raise RuntimeError(f"No se pudo conectar con la API: {exc}") from exc
 
-    lines = [line.strip() for line in body.splitlines() if line.strip()]
-    if not lines or lines[0] != "OK":
-        detail = " | ".join(lines[:4]) if lines else "respuesta vacía"
-        raise RuntimeError(f"Respuesta no válida de la API: {detail}")
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise RuntimeError(
+            f"La respuesta superó el límite de {MAX_RESPONSE_BYTES} bytes; "
+            "se interrumpió su interpretación."
+        )
+
+    diagnostic = parse_response(status, headers, body)
+    if diagnostic["classification"] != "API_OK":
+        _raise_response_error(diagnostic)
+
+    # Conserva el protocolo de texto plano: OK seguido de líneas clave=valor.
     result: dict[str, str] = {}
-    for line in lines[1:]:
+    text = diagnostic["data"]
+    for line in text.splitlines()[1:]:
+        line = line.strip()
         if "=" in line:
             key, value = line.split("=", 1)
             result[key] = value
