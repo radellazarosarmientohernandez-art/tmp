@@ -206,7 +206,8 @@ def main() -> int:
             run_connected_client(
                 drive, files, worker_path, poll_seconds, sync_seconds
             )
-            return 0
+            print("El proceso hijo terminó. Se iniciará uno nuevo en 5 segundos.", flush=True)
+            time.sleep(5)
 
         except KeyboardInterrupt:
             if drive and files:
