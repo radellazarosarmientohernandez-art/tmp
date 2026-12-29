@@ -40,11 +40,32 @@ def load_config() -> configparser.ConfigParser:
     if "MYSHELL" not in config:
         raise RuntimeError("Falta la sección [MYSHELL] en conf.ini.")
     section = config["MYSHELL"]
+    changed = False
     if not section.get("IDENTIFICADOR", "").strip():
         section["IDENTIFICADOR"] = str(uuid.uuid4())
+        changed = True
+        print("Se generó y guardó un IDENTIFICADOR nuevo.", flush=True)
+
+    # Migra automáticamente configuraciones antiguas basadas en FTP.
+    defaults = {
+        "API_URL": "https://ventashlg.infinityfree.me/myshell/api.php",
+        "API_KEY": "PEGA_AQUI_LA_CLAVE_API",
+        "POLL_SECONDS": "5",
+        "REQUEST_TIMEOUT": "30",
+    }
+    for key, value in defaults.items():
+        if not section.get(key, "").strip():
+            section[key] = value
+            changed = True
+
+    for obsolete in ("FTP_HOST", "FTP_USER", "FTP_PASSWORD", "FTP_PORT", "FTP_REMOTE_DIR"):
+        if section.remove_option(obsolete):
+            changed = True
+
+    if changed:
         with CONFIG_FILE.open("w", encoding="utf-8") as stream:
             config.write(stream)
-        print("Se generó y guardó un IDENTIFICADOR nuevo.", flush=True)
+        print("Se actualizó conf.ini a la configuración de la API HTTPS.", flush=True)
     return config
 
 
