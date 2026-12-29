@@ -1,1 +1,3 @@
-# Solo se utiliza la biblioteca estándar de Python 3.9 o superior.
+google-api-python-client>=2.150.0
+google-auth-httplib2>=0.2.0
+google-auth-oauthlib>=1.2.0
