@@ -56,7 +56,11 @@ class MyShellDrive:
                 credentials = None
 
         if credentials and credentials.expired and credentials.refresh_token:
-            credentials.refresh(Request())
+            try:
+                credentials.refresh(Request())
+            except Exception:
+                # Si el refresh token fue revocado o caducó, solicitar autorización otra vez.
+                credentials = None
 
         if not credentials or not credentials.valid:
             flow = InstalledAppFlow.from_client_secrets_file(
