@@ -92,6 +92,8 @@ def run_connected_client(
     sync_seconds: float,
 ) -> None:
     process = start_worker(worker_path)
+    # Cada nueva ejecución comienza con un registro de salida vacío.
+    drive.write_output(files, "")
     output_parts: list[str] = []
     stop_event = threading.Event()
 
