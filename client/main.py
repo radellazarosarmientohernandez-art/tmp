@@ -59,7 +59,7 @@ def load_config() -> configparser.ConfigParser:
             changed = True
 
     for obsolete in ("FTP_HOST", "FTP_USER", "FTP_PASSWORD", "FTP_PORT", "FTP_REMOTE_DIR"):
-        if section.remove_option(obsolete):
+        if config.remove_option("MYSHELL", obsolete):
             changed = True
 
     if changed:
